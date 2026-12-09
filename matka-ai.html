@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Matka AI Research Terminal</title>
+<meta name="claude:search" content="A dark neon research terminal for tracking Matka results by market, parsing pasted chat tips, running frequency tests and walk-forward backtests, and logging predictions against real results. Shows NO STRONG SETUP unless statistics beat chance.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#05060f;--bg2:#0b1030;--g:#39ff88;--p:#a855f7;--t:#e8ecff;--m:#8b93b8;--c:rgba(255,255,255,.06);--b:rgba(255,255,255,.12);--r:#ff5d7a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:radial-gradient(900px 500px at 85% -10%,#2a1260 0,transparent 60%),radial-gradient(700px 400px at -10% 10%,#063a2c 0,transparent 55%),var(--bg);color:var(--t);font:15px/1.45 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+main{max-width:860px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:0;letter-spacing:.5px}h2{font-size:16px;margin:18px 0 8px;color:var(--g)}h3{font-size:14px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.logo b{background:linear-gradient(90deg,var(--g),var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
+.card{background:var(--c);border:1px solid var(--b);border-radius:16px;padding:14px;margin:10px 0;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.chip{display:inline-block;padding:4px 10px;border-radius:99px;font-size:12px;border:1px solid var(--b);color:var(--m);margin:2px}
+.chip.on{border-color:var(--g);color:var(--g);box-shadow:0 0 12px rgba(57,255,136,.25)}
+.warn{color:#ffc46b;border-color:#ffc46b66}.bad{color:var(--r)}.good{color:var(--g)}.mut{color:var(--m);font-size:13px}
+.big{font-size:18px;font-weight:700;letter-spacing:1px}
+.nos{color:#ffc46b;font-weight:700;letter-spacing:1px}
+.sang{font:700 22px ui-monospace,Menlo,monospace;color:var(--g);text-shadow:0 0 14px rgba(57,255,136,.5)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+button,input,select,textarea{font:inherit;color:var(--t);background:rgba(255,255,255,.07);border:1px solid var(--b);border-radius:10px;padding:9px 11px;width:100%;margin:4px 0}
+button{width:auto;cursor:pointer;background:linear-gradient(90deg,#14a85a,#7c3aed);border:0;font-weight:600;transition:transform .15s}
+button:active{transform:scale(.96)}button.ghost{background:transparent;border:1px solid var(--b);color:var(--m)}
+select option{background:#0b1030}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-around;background:rgba(8,10,28,.85);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--b);padding:8px 4px calc(8px + env(safe-area-inset-bottom,0px));z-index:5}
+nav a{flex:1;text-align:center;font-size:11px;color:var(--m);cursor:pointer;padding:4px}nav a i{display:block;font-style:normal;font-size:19px}
+nav a.on{color:var(--g)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 4px;border-bottom:1px solid var(--b);text-align:left}
+.scroll{overflow-x:auto}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar{height:6px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--g),var(--p))}
+@media(min-width:760px){nav{left:50%;right:auto;transform:translateX(-50%);width:560px;border-radius:18px 18px 0 0}}
+</style></head><body>
+<main id="app"></main><nav id="nav"></nav>
+<script>
+const DEF=["Kalyan","Sridevi","Sridevi Night","Milan Day","Milan Night","Main Bazar","Rajdhani","Other Matka Markets"];
+const MIN_N=500,MIN_BT=200;
+let S={games:DEF.slice(),results:{},claims:[],preds:{},upd:null};
+try{const r=localStorage.getItem("matkaAI");if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const save=()=>{S.upd=Date.now();try{localStorage.setItem("matkaAI",JSON.stringify(S))}catch(e){}};
+S.msgs=S.msgs||[];S.feed=S.feed||{url:"",last:0,err:""};
+if(S.claims&&S.claims.length){S.claims.forEach(c=>S.msgs.push({id:"L"+Math.random().toString(36).slice(2),g:c.g,src:c.src,ts:c.d?new Date(c.d+"T12:00:00").getTime():0,d:c.d,text:c.nums.join(", "),nums:c.nums,oc:[],nts:1}));S.claims=[];save()}
+const ui={tab:"home",g:DEF[0],sub:"pred",msg:""};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const ank=p=>[...p].reduce((a,c)=>a+ +c,0)%10;
+const validPatti=p=>{if(!/^\d{3}$/.test(p))return false;const a=[...p].map(x=>x==="0"?10:+x);return a[0]<=a[1]&&a[1]<=a[2]};
+const PATTIS=[];for(let i=0;i<1000;i++){const p=String(i).padStart(3,"0");if(validPatti(p))PATTIS.push(p)}
+const jodi=r=>ank(r.op)+""+ank(r.cp);
+const full=r=>r.op+"-"+jodi(r)+"-"+r.cp;
+const R=g=>(S.results[g]||[]).slice().sort((a,b)=>a.d<b.d?-1:1);
+function Phi(z){const t=1/(1+.2316419*Math.abs(z)),d=.3989423*Math.exp(-z*z/2),p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-p:p}
+function analyze(g){
+ const rs=R(g),n=rs.length,o=Array(10).fill(0),c=Array(10).fill(0),J={},OP={},CP={};
+ rs.forEach(r=>{o[ank(r.op)]++;c[ank(r.cp)]++;J[jodi(r)]=(J[jodi(r)]||0)+1;OP[r.op]=(OP[r.op]||0)+1;CP[r.cp]=(CP[r.cp]||0)+1});
+ const out={n,o,c,J,OP,CP,rs,gate:false,why:[]};
+ if(n<MIN_N){out.why.push(`Only ${n} results; at least ${MIN_N} are needed for a valid test of 100 jodi outcomes.`);return out}
+ const e=n/100;let x=0;for(let i=0;i<100;i++){const k=String(i).padStart(2,"0");x+=((J[k]||0)-e)**2/e}
+ const z=(Math.cbrt(x/99)-(1-2/891))/Math.sqrt(2/891);out.chi=x;out.p=1-Phi(z);
+ const cnt=Array(100).fill(0);let hit=0,m=0;
+ rs.forEach((r,i)=>{const a=+jodi(r);if(i>=n-Math.max(MIN_BT,Math.floor(n*.4))&&i>=100){let b=0;for(let k=1;k<100;k++)if(cnt[k]>cnt[b])b=k;m++;if(b===a)hit++}cnt[a]++});
+ out.bt={m,hit,rate:m?hit/m:0,lift:m?(hit/m)/.01:0,z:m?(hit-m*.01)/Math.sqrt(m*.01*.99):0};
+ if(out.p>=.01)out.why.push(`Jodi distribution is statistically consistent with uniform (p = ${out.p.toFixed(3)}); no frequency edge detected.`);
+ if(out.bt.m<MIN_BT)out.why.push(`Backtest too short (${out.bt.m} steps).`);
+ else if(out.bt.z<3)out.why.push(`Walk-forward backtest hit rate ${(out.bt.rate*100).toFixed(2)}% vs 1.00% chance (z = ${out.bt.z.toFixed(2)}); not significant.`);
+ if(out.p<.01&&out.bt.m>=MIN_BT&&out.bt.z>=3){out.gate=true;
+  const top=Object.entries(J).sort((a,b)=>b[1]-a[1]).slice(0,2),cands=[];
+  top.forEach(([j,cj],i)=>{if(i&&cj<top[0][1]*.85)return;
+   const best=(M,a)=>PATTIS.filter(p=>ank(p)===+a).sort((u,v)=>(M[v]||0)-(M[u]||0))[0];
+   const op=best(OP,j[0]),cp=best(CP,j[1]);
+   const pj=(cj+1)/(n+100),po=((OP[op]||0)+1)/(o[+j[0]]+22),pc=((CP[cp]||0)+1)/(c[+j[1]]+22);
+   cands.push({s:`${op}-${j}-${cp}`,j,p:pj*po*pc})});
+  out.cands=cands}
+ return out}
+function snapshot(g,a){const d=today();S.preds[g]=S.preds[g]||{};if(!S.preds[g][d]&&!R(g).some(r=>r.d===d)){S.preds[g][d]={cands:(a.cands||[]).map(c=>c.s),at:Date.now(),n:a.n};save()}}
+function parse(t){const o=[];let s=t;
+ s=s.replace(/\b(\d{3})\s*[-–]\s*(\d{2})\s*[-–]\s*(\d{3})\b/g,(m,a,b,c)=>{o.push(a+"-"+b+"-"+c);return" "});
+ s=s.replace(/\b\d{1,2}[:.]\d{2}\b/g," ").replace(/\b\d{1,4}[\/.]\d{1,2}[\/.]\d{2,4}\b/g," ").replace(/\b\d{1,2}-\d{1,2}-\d{4}\b/g," ");
+ s=s.replace(/\b\d{3}\b/g,m=>{if(validPatti(m))o.push(m);return" "});
+ s=s.replace(/\b\d{2}\b/g,m=>{o.push(m);return" "});return[...new Set(o)]}
+function claimHit(cl){const r=(S.results[cl.g]||[]).find(x=>x.d===cl.d);if(!r)return null;const T=[r.op,r.cp,jodi(r),full(r)];return cl.nums.some(n=>T.includes(n))}
+function sources(){const m={};CL().forEach(c=>{const k=c.src;m[k]=m[k]||{n:0,s:0,h:0,k:0,nums:0,e:0};m[k].n++;m[k].nums+=c.nums.length;const h=claimHit(c);if(h!==null){m[k].s++;if(h)m[k].h++;m[k].e+=chance(c)}});return m}
+function conflicts(g,d){const cs=CL().filter(c=>c.g===g&&c.d===d&&c.nums.some(n=>n.length==2)),out=[];
+ for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++)if(cs[i].src!==cs[j].src&&!cs[i].nums.some(n=>n.length==2&&cs[j].nums.includes(n)))out.push([cs[i].src,cs[j].src]);return out}
+const pct=p=>p<1e-4?p.toExponential(2):(p*100).toFixed(4)+"%";
+const oneIn=p=>"1 in "+Math.round(1/p).toLocaleString();
+function bars(arr,t){const mx=Math.max(1,...arr),e=arr.reduce((a,b)=>a+b,0)/10;
+ return `<div class="mut">${t}</div><svg viewBox="0 0 300 90" width="100%"><line x1="0" x2="300" y1="${80-70*e/mx}" y2="${80-70*e/mx}" stroke="#a855f7" stroke-dasharray="3 3"/>${arr.map((v,i)=>`<rect x="${i*30+4}" y="${80-70*v/mx}" width="22" height="${70*v/mx}" rx="4" fill="#39ff88" opacity=".85"/><text x="${i*30+15}" y="89" font-size="9" fill="#8b93b8" text-anchor="middle">${i}</text>`).join("")}</svg><div class="mut">Dashed line = expected count if uniform</div>`}
+function status(){const n=Object.values(S.results).reduce((a,b)=>a+b.length,0);const f=S.feed,age=f.last?Date.now()-f.last:null,live=age!==null&&age<120000;return `<span class="chip ${live?"good":"warn"}">● ${live?"LIVE FEED":age!==null?"DELAYED · feed last ok "+new Date(f.last).toLocaleTimeString():"MANUAL IMPORT · no feed connected"}</span><span class="chip">Last updated ${S.upd?new Date(S.upd).toLocaleString():"never"}</span><span class="chip">${n} results</span><span class="chip">${S.msgs.length} messages</span>`}
+function chips(){return S.games.map(g=>`<span class="chip ${g===ui.g?"on":""}" onclick="ui.g=this.dataset.g;draw()" data-g="${esc(g)}">${esc(g)}</span>`).join("")}
+function verdict(a){return a.gate?a.cands.map(c=>`<div class="sang">${c.s}</div><div class="mut">Est. probability ${pct(c.p)} (${oneIn(c.p)})</div>`).join(""):`<div class="nos">NO STRONG SETUP</div>`}
+const V={
+home(){return `<div class="top"><h1 class="logo"><b>MATKA AI</b> TERMINAL</h1></div><div>${status()}</div>
+${liveCard()}
+<h2>Today's predictions · ${today()}</h2><div class="grid">${S.games.map(g=>{const a=analyze(g);snapshot(g,a);return `<div class="card" onclick="ui.g=this.dataset.g;ui.tab='pred';draw()" data-g="${esc(g)}"><h3>${esc(g)}</h3><div class="mut">${a.n} results${a.n?" · latest "+a.rs[a.n-1].d+" "+full(a.rs[a.n-1]):""}</div>${msgLine(g)}${verdict(a)}</div>`}).join("")}</div>
+<div class="card mut">Matka results are random draws; no method can predict them. This tool only tests whether your data shows a measurable edge, and says NO STRONG SETUP when it does not. Not a guarantee of anything. Gambling is illegal in many places, so check your local law.</div>`},
+pred(){const g=ui.g,a=analyze(g);snapshot(g,a);
+ let h=`<h1>${ui.sub==="pred"?"PREDICTIONS":"REASONS"}</h1><div>${chips()}</div><div class="row"><button class="${ui.sub==="pred"?"":"ghost"}" onclick="ui.sub='pred';draw()">Folder 1 · Predictions</button><button class="${ui.sub==="why"?"":"ghost"}" onclick="ui.sub='why';draw()">Folder 2 · Reasons</button></div>`;
+ if(ui.sub==="pred")return h+`<div class="card"><h3>${esc(g)} · ${today()}</h3>${verdict(a)}${a.gate?`<div class="mut">Maximum 2 candidates. Estimated probabilities are tiny because a full Sangam has about 48,400 possible outcomes. Never guaranteed.</div>`:`<div class="mut">${a.why.map(esc).join("<br>")}</div>`}</div>`;
+ const cr=chatReport(g),cf=conflicts(g,today());
+ return h+`<div class="card"><h3>Frequency analysis</h3>${a.n?bars(a.o,"Open Ank")+bars(a.c,"Close Ank"):'<span class="mut">No results yet.</span>'}</div>
+<div class="card"><h3>Statistical tests</h3>${a.chi!=null?`<div>Chi-square (jodi, df 99): ${a.chi.toFixed(1)} · p = ${a.p.toFixed(4)}</div><div>Walk-forward backtest: ${a.bt.hit}/${a.bt.m} hits (${(a.bt.rate*100).toFixed(2)}%), chance = 1.00%, z = ${a.bt.z.toFixed(2)}</div>`:'<span class="mut">Not enough data to run tests.</span>'}</div>
+<div class="card"><h3>Why this verdict</h3><div class="mut">${a.gate?"Both gates passed: jodi frequencies differ from uniform (p&lt;0.01) and the backtest beats chance (z≥3). Candidates are the most frequent jodi with the most frequent matching open/close pattis.":a.why.map(esc).join("<br>")}</div></div>
+<div class="card"><h3>Previous results</h3><div class="mut">${a.rs.slice(-5).reverse().map(r=>r.d+" · "+full(r)).join("<br>")||"None"}</div></div>
+${reasonCard(g,cr)}<div class="card"><h3>Source conflicts today</h3><div class="mut"> ${cf.length?`<span class="bad">${cf.length} conflicting source pair(s) today:</span> ${cf.map(c=>esc(c[0])+" vs "+esc(c[1])).join(", ")}`:"No conflicts today."} Chat tips never feed the prediction engine; they are only graded against real results.</div></div>
+<div class="card"><h3>Confidence limitations</h3><div class="mut">Probabilities are smoothed frequency estimates, not odds of winning. Past frequency does not change future draws. Small samples overfit. Results here are only as accurate as what you entered.</div></div>`},
+chat(){const st=sources(),un=S.msgs.filter(m=>!m.g),f=S.feed,opts=`<option value="">Auto-detect only</option>`+S.games.map(x=>`<option>${esc(x)}</option>`).join("");
+ return `<h1>COLLECT & ANALYZE</h1>
+<div class="card"><h3>Import chat data</h3><div class="mut">Accepts WhatsApp .txt exports (day-first, 24h), Telegram export JSON, or JSON arrays with text, source, date, game. Import only chats you own or are authorized to use. The game is detected from each message; the date below is used only for messages without a timestamp.</div>
+<input id="fSrc" placeholder="Source name (optional, overrides sender name)"><div class="row"><select id="fGame" style="flex:1">${opts}</select><input id="fDate" type="date" value="${today()}" style="flex:1"></div>
+<textarea id="fText" rows="5" placeholder="Paste chat text or JSON"></textarea><div class="row"><button onclick="doImport(val('fText'))">Import pasted</button><input type="file" accept=".txt,.json,.csv" multiple onchange="impFile(this)" style="flex:1"></div><div class="mut">${esc(ui.msg)}</div></div>
+<div class="card"><h3>Automatic feed</h3><div class="mut">Polls a JSON endpoint every 30 s and imports new messages. When you open this app from your own cloud server (server.js), the feed connects automatically and collects from Telegram groups where your bot is a member, plus feeds you are authorized to read. ${f.last?"Last successful poll "+new Date(f.last).toLocaleTimeString()+".":"Not connected."} ${esc(f.err||"")}</div><input id="fUrl" value="${esc(f.url)}" placeholder="/api/messages"><button onclick="setFeed()">Connect feed</button></div>
+<div class="card"><h3>Messages per game</h3><div class="scroll"><table><tr><th>Game</th><th>Messages</th><th>Sources</th><th>Last message</th></tr>${S.games.map(g=>{const r=chatReport(g);return `<tr><td>${esc(g)}</td><td>${r.ms.length}</td><td>${r.srcs.size}</td><td>${r.last?fmtT(r.last):"-"}</td></tr>`}).join("")}<tr><td>No game yet</td><td>${un.length}</td><td></td><td></td></tr></table></div></div>
+${un.length?`<div class="card"><h3>Needs a game (${un.length})</h3>${un.slice(-8).map(m=>`<div class="mut" style="margin:6px 0">${esc(m.src)}: ${esc(m.text.slice(0,100))}<select onchange="assign('${m.id}',this.value)"><option value="">Assign game</option>${S.games.map(x=>`<option>${esc(x)}</option>`).join("")}</select></div>`).join("")}</div>`:""}
+<div class="card"><h3>Source reliability (graded on real results)</h3>${Object.keys(st).length?`<div class="scroll"><table><tr><th>Source</th><th>Messages</th><th>Graded</th><th>Hits / chance</th></tr>${Object.entries(st).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.n}</td><td>${v.s}</td><td>${v.h} / ${v.e.toFixed(2)}</td></tr>`).join("")}</table></div><div class="mut">Hits close to the chance figure mean the source shows no skill.</div>`:'<span class="mut">No messages with numbers yet.</span>'}<div class="row" style="margin-top:8px"><button class="ghost" onclick="clrMsgs()">${ui.cf==="m"?"Tap again to clear all messages":"Clear all messages"}</button></div></div>`},
+chatOld(){const g=ui.g,st=sources(),d=today();
+ return `<h1>AI CHAT ANALYZER</h1><div>${chips()}</div><div class="card"><h3>Add chat messages</h3><input id="src" placeholder="Source name (e.g. Group A)"><input id="cd" type="date" value="${d}"><textarea id="ct" rows="5" placeholder="Paste chat text. Pattis, jodis and Sangams like 123-67-456 are extracted."></textarea><button onclick="addChat()">Analyze & store</button><div class="mut">${esc(ui.msg)}</div></div>
+<div class="card"><h3>Source reliability (graded on real results)</h3>${Object.keys(st).length?`<div class="scroll"><table><tr><th>Source</th><th>Claims</th><th>Graded</th><th>Hit rate</th><th>Nums/claim</th></tr>${Object.entries(st).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.n}</td><td>${v.s}</td><td>${v.s?(v.h/v.s*100).toFixed(0)+"%":"–"}</td><td>${(v.nums/v.n).toFixed(1)}</td></tr>`).join("")}</table></div><div class="mut">A claim with many numbers hits more easily by chance, so compare hit rate with nums/claim.</div>`:'<span class="mut">No chat data yet.</span>'}</div>
+<div class="card"><h3>Recent claims · ${esc(g)}</h3><div class="mut">${S.claims.filter(c=>c.g===g).slice(-8).reverse().map(c=>`${c.d} · ${esc(c.src)}: ${c.nums.slice(0,8).join(", ")}${claimHit(c)===null?"":claimHit(c)?' <span class="good">hit</span>':' <span class="bad">miss</span>'}`).join("<br>")||"None"}</div></div>`},
+games(){const g=ui.g,a=analyze(g);
+ return `<h1>GAMES</h1><div>${chips()}</div>
+${gameCard(g,a)}<div class="card"><h3>Add result · ${esc(g)}</h3><div class="row"><input id="rd" type="date" value="${today()}" style="flex:1"><input id="ro" placeholder="Open patti" inputmode="numeric" maxlength="3" style="flex:1"><input id="rc" placeholder="Close patti" inputmode="numeric" maxlength="3" style="flex:1"></div><button onclick="addRes()">Save result</button>
+<textarea id="bulk" rows="3" placeholder="Bulk: one per line  YYYY-MM-DD,123,456"></textarea><button class="ghost" onclick="bulkRes()">Import bulk</button><div class="mut">${esc(ui.msg)}</div></div>
+<div class="card"><h3>History · ${a.n} results</h3><div class="scroll"><table><tr><th>Date</th><th>Open</th><th>Jodi</th><th>Close</th><th></th></tr>${a.rs.slice(-30).reverse().map(r=>`<tr><td>${r.d}</td><td>${r.op}</td><td>${jodi(r)}</td><td>${r.cp}</td><td onclick="delRes('${r.d}')" class="bad">✕</td></tr>`).join("")}</table></div></div>
+<div class="card"><h3>Prediction history</h3><div class="mut">${Object.entries(S.preds[g]||{}).slice(-8).reverse().map(([d,p])=>d+" · "+(p.cands.length?p.cands.join(", "):"NO STRONG SETUP")).join("<br>")||"None yet"}</div></div>
+<div class="card"><h3>Add a market</h3><input id="nm" placeholder="Market name"><button onclick="addGame()">Add</button><div class="row" style="margin-top:8px"><button class="ghost" onclick="exp()">Export backup</button><button class="ghost" onclick="document.getElementById('imp').style.display='block'">Import backup</button></div><textarea id="imp" rows="3" style="display:none" placeholder="Paste backup JSON then tap Load" onchange="imp(this.value)"></textarea></div>`},
+stats(){let tot=0,abs=0,sig=0,fh=0,jh=0;
+ Object.entries(S.preds).forEach(([g,m])=>Object.entries(m).forEach(([d,p])=>{const r=(S.results[g]||[]).find(x=>x.d===d);if(!r)return;tot++;if(!p.cands.length){abs++;return}sig++;if(p.cands.includes(full(r)))fh++;if(p.cands.some(c=>c.split("-")[1]===jodi(r)))jh++}));
+ return `<h1>PERFORMANCE TRACKER</h1><div class="grid"><div class="card"><div class="mut">Graded days</div><div class="big">${tot}</div></div><div class="card"><div class="mut">NO STRONG SETUP</div><div class="big">${abs}</div></div><div class="card"><div class="mut">Signals issued</div><div class="big">${sig}</div></div><div class="card"><div class="mut">Full Sangam hits</div><div class="big good">${fh}</div></div><div class="card"><div class="mut">Jodi hits</div><div class="big">${jh}</div></div></div>
+<div class="card"><h3>Backtests per market</h3><div class="mut">${S.games.map(g=>{const a=analyze(g);return esc(g)+": "+(a.bt?`${(a.bt.rate*100).toFixed(2)}% vs 1.00% chance (z ${a.bt.z.toFixed(1)})`:`${a.n} results, too few`)}).join("<br>")}</div></div>
+<div class="card mut">Predictions are stored when first shown for a date, before results exist, then graded when you add that day's real result.</div>`}};
+function draw(){document.getElementById("app").innerHTML=V[ui.tab]();
+ document.getElementById("nav").innerHTML=[["home","◈","Live"],["pred","✦","Predict"],["chat","✉","Collect"],["games","▦","Games"],["stats","▲","Stats"]].map(([k,i,l])=>`<a class="${ui.tab===k?"on":""}" onclick="ui.tab='${k}';ui.msg='';draw()"><i>${i}</i>${l}</a>`).join("")}
+function put(g,d,op,cp){if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!validPatti(op)||!validPatti(cp))return false;S.results[g]=(S.results[g]||[]).filter(r=>r.d!==d);S.results[g].push({d,op,cp});return true}
+function addRes(){const ok=put(ui.g,rd.value,ro.value.trim(),rc.value.trim());ui.msg=ok?"Saved.":"Invalid: pattis must be 3 digits in ascending order (0 counts as 10).";if(ok)save();draw()}
+function bulkRes(){let ok=0,bad=0;bulk.value.split("\n").forEach(l=>{const p=l.split(/[,\s]+/).filter(Boolean);if(p.length<3)return;put(ui.g,p[0],p[1],p[2])?ok++:bad++});save();ui.msg=`Imported ${ok}, skipped ${bad} invalid.`;draw()}
+function delRes(d){S.results[ui.g]=S.results[ui.g].filter(r=>r.d!==d);save();draw()}
+function addChat(){const t=ct.value,n=parse(t);if(!n.length){ui.msg="No valid numbers found.";return draw()}S.claims.push({g:ui.g,src:src.value.trim()||"Unnamed",d:cd.value,nums:n});save();ui.msg=`Stored ${n.length} number(s): ${n.join(", ")}`;draw()}
+function addGame(){const v=nm.value.trim();if(v&&!S.games.includes(v)){S.games.push(v);save()}draw()}
+function exp(){ui.msg="";document.getElementById("app").insertAdjacentHTML("beforeend",`<div class="card"><h3>Backup</h3><textarea rows="6" readonly onfocus="this.select()">${esc(JSON.stringify(S))}</textarea></div>`)}
+function imp(v){try{S=Object.assign(S,JSON.parse(v));save();draw()}catch(e){ui.msg="Invalid backup JSON.";draw()}}
+const CL=()=>S.msgs.filter(m=>m.g&&m.nums.length);
+const fmtT=ts=>ts?new Date(ts).toLocaleString():"unknown";
+const typ=n=>n.length==10?"Sangam":n.length==3?"Patti":"Jodi";
+const val=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+const dstr=ts=>{const d=new Date(ts);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)};
+function chance(c){return Math.min(1,c.nums.reduce((a,n)=>a+(n.length==10?1/48400:n.length==3?2/220:.01),0))}
+const AL=[["Sridevi Night",/sh?ri\s*devi\s*(night|nt)/i],["Sridevi",/sh?ri\s*devi/i],["Milan Night",/milan\s*(night|nt)/i],["Milan Day",/milan\s*(day|dy)/i],["Kalyan",/kalyan|kalian/i],["Main Bazar",/main\s*baz+a?a?r/i],["Rajdhani",/rajdhani/i]];
+function detect(t,def){for(const[g,r]of AL)if(r.test(t)&&S.games.includes(g))return g;for(const g of S.games)if(!DEF.includes(g)&&t.toLowerCase().includes(g.toLowerCase()))return g;return def||null}
+function ocRefs(t){const o=[];t.replace(/\b(open|close|op|cl)\b\W{0,4}(\d{1,3})\b/gi,(m,k,v)=>{if(v.length==1||validPatti(v))o.push({k:/^o/i.test(k)?"open":"close",v})});return o}
+function readMsgs(txt,o){let j;try{j=JSON.parse(txt)}catch(e){}
+ if(j&&typeof j=="object"){const arr=Array.isArray(j)?j:Array.isArray(j.messages)?j.messages:null;
+  if(arr)return arr.map(m=>{let t=m.text!=null?m.text:m.message!=null?m.message:m.body;if(Array.isArray(t))t=t.map(x=>typeof x=="string"?x:x.text||"").join("");
+   const dt=m.ts||m.date||m.timestamp||m.time;const ts=typeof dt=="number"?(dt<1e11?dt*1000:dt):dt?Date.parse(dt):0;
+   return{text:t,src:m.source||m.from||m.sender||m.chat||j.name,ts:ts||0,g:m.game}})}
+ const out=[],re=/^\[?(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\]?\s*[-–]?\s*([^:]+?):\s(.*)$/;let last=null;
+ txt.split(/\r?\n/).forEach(l=>{const m=l.match(re);if(m){let y=+m[3];if(y<100)y+=2000;last={ts:new Date(y,+m[2]-1,+m[1],+m[4],+m[5]).getTime(),src:m[6],text:m[7]};out.push(last)}else if(l.trim()){if(last)last.text+=" "+l.trim();else out.push({text:l.trim(),ts:0})}});
+ return out}
+function addMsgs(list,o){const have=new Set(S.msgs.map(m=>m.id));let add=0,dup=0,un=0;
+ list.forEach(r=>{const text=String(r.text||"").trim();if(!text)return;const src=String(o.src||r.src||"Unknown").slice(0,60);
+  const hasTs=!!(+r.ts),ts=+r.ts||o.ts,id=hash(src+"|"+(hasTs?ts:o.d)+"|"+text);if(have.has(id)){dup++;return}have.add(id);
+  const g=(r.g&&S.games.includes(r.g)?r.g:null)||detect(text,o.g);
+  S.msgs.push({id,g,src,ts,d:dstr(ts),text:text.slice(0,2000),nums:parse(text),oc:ocRefs(text),nts:hasTs?0:1});add++;if(!g)un++});
+ if(add)save();return{add,dup,un}}
+function doImport(txt){const d=val("fDate")||today(),o={src:val("fSrc"),g:val("fGame")||null,d,ts:new Date(d+"T12:00:00").getTime()};
+ const list=readMsgs(txt,o),r=addMsgs(list,o);ui.msg=`Read ${list.length} message(s): ${r.add} new, ${r.dup} duplicate(s) skipped, ${r.un} without a game.`;draw()}
+function impFile(inp){[...inp.files].forEach(f=>{const rd=new FileReader();rd.onload=()=>doImport(String(rd.result));rd.readAsText(f)})}
+function assign(id,g){const m=S.msgs.find(x=>x.id===id);if(m&&g){m.g=g;save();draw()}}
+function clrMsgs(){if(ui.cf!=="m"){ui.cf="m";return draw()}S.msgs=[];ui.cf="";save();draw()}
+function setFeed(){S.feed.url=val("fUrl");S.feed.last=0;S.feed.err="";save();pollFeed(true)}
+function refreshUI(force){const a=document.activeElement;if(force||!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))draw()}
+async function pollFeed(manual){const f=S.feed;if(!f.url)return;let n=0;
+ try{const r=await fetch(f.url,{cache:"no-store"});if(!r.ok)throw new Error(r.status==401?"wrong or missing access key; open your app link ending with ?key=YOURKEY once":"HTTP "+r.status);const list=readMsgs(await r.text(),{});n=addMsgs(list,{ts:Date.now(),d:today(),src:""}).add;f.last=Date.now();f.err=""}
+ catch(e){f.err="Feed unreachable ("+e.message+"). Pages hosted on claude.ai block outside requests; serve this app from collector.js."}
+ if(n||manual)refreshUI(manual)}
+function chatReport(g){const ms=S.msgs.filter(m=>m.g===g),cl=ms.filter(m=>m.nums.length),srcs=new Set(ms.map(m=>m.src)),fr={};
+ cl.forEach(m=>m.nums.forEach(n=>{const f=fr[n]||(fr[n]={n,msgs:[],src:new Set(),days:new Set()});f.msgs.push(m);f.src.add(m.src);f.days.add(m.d)}));
+ const pats=Object.values(fr).filter(f=>f.msgs.length>=2).sort((a,b)=>b.src.size-a.src.size||b.msgs.length-a.msgs.length).slice(0,8);
+ const tx={};ms.forEach(m=>{const k=m.text.toLowerCase().replace(/\s+/g," ");(tx[k]=tx[k]||new Set()).add(m.src)});
+ const days=[...new Set(cl.map(m=>m.d))],oc={};ms.forEach(m=>(m.oc||[]).forEach(x=>{const k=x.k+" "+x.v;oc[k]=(oc[k]||0)+1}));
+ return{ms,cl,srcs,fr,pats,days,oc,copied:Object.values(tx).filter(s=>s.size>1).length,conf:days.filter(d=>conflicts(g,d).length),last:ms.reduce((a,m)=>Math.max(a,m.ts||0),0),nots:ms.filter(m=>m.nts).length}}
+function histOf(g,n){const rs=R(g),c=rs.filter(r=>n.length==2?jodi(r)===n:n.length==3?(r.op===n||r.cp===n):full(r)===n).length;return{c,N:rs.length,e:rs.length*(n.length==2?.01:n.length==3?2/220:1/48400)}}
+function gradeOf(f,g){let s=0,h=0;f.msgs.forEach(m=>{const k=claimHit({g,d:m.d,nums:[f.n]});if(k!==null){s++;if(k)h++}});return{s,h}}
+function msgLine(g){const r=chatReport(g);return `<div class="mut">${r.ms.length} messages · ${r.srcs.size} source(s)${r.last?" · last "+fmtT(r.last):""}</div>`}
+function liveCard(){const um=S.msgs.filter(m=>!m.g).length,l=S.msgs.reduce((a,m)=>Math.max(a,m.ts||0),0);
+ return `<div class="card"><h3>LIVE ANALYSIS</h3><div class="mut">${S.msgs.length} messages analyzed from ${new Set(S.msgs.map(m=>m.src)).size} source(s) across ${new Set(S.msgs.filter(m=>m.g).map(m=>m.g)).size} game(s)${um?`, ${um} waiting for a game`:""}. Last message: ${fmtT(l)}. Last data update: ${S.upd?fmtT(S.upd):"never"}. ${S.feed.url?"Feed: "+(S.feed.err||"polling every 30 s"):"No feed connected; import chats in Collect."} Nothing is auto-filled or invented.</div></div>`}
+function dayBars(ms){const d=[];for(let i=13;i>=0;i--)d.push(dstr(Date.now()-i*864e5));const v=d.map(x=>ms.filter(m=>m.d===x).length),mx=Math.max(1,...v),old=ms.filter(m=>m.d<d[0]).length;
+ return `<div class="mut">Messages per day (last 14 days${old?"; "+old+" older not shown":""})</div><svg viewBox="0 0 300 100" width="100%">${v.map((n,i)=>`<rect x="${i*21+3}" y="${85-70*n/mx}" width="16" height="${70*n/mx}" rx="3" fill="#a855f7"/>${n?`<text x="${i*21+11}" y="${82-70*n/mx}" font-size="8" fill="#e8ecff" text-anchor="middle">${n}</text>`:""}<text x="${i*21+11}" y="96" font-size="8" fill="#8b93b8" text-anchor="middle">${d[i].slice(8)}</text>`).join("")}</svg>`}
+function gameCard(g,a){const cr=chatReport(g),t={Sangam:0,Jodi:0,Patti:0};cr.cl.forEach(m=>m.nums.forEach(n=>t[typ(n)]++));const oc=Object.entries(cr.oc).sort((x,y)=>y[1]-x[1]).slice(0,6);
+ return `<div class="card"><h3>AI analysis · ${esc(g)}</h3><div class="mut">${a.n} results · ${cr.ms.length} messages (${cr.cl.length} with numbers) · ${cr.srcs.size} source(s) · last message ${fmtT(cr.last)}</div>
+<div class="mut" style="margin-top:6px">Extracted: ${t.Sangam} sangam, ${t.Jodi} jodi, ${t.Patti} patti references. ${oc.length?"Open/close references: "+oc.map(([k,v])=>k+" ×"+v).join(", ")+".":"No open/close references."} Repeated numbers: ${cr.pats.length}. Conflicting days: ${cr.conf.length}.</div>
+${cr.ms.length?dayBars(cr.ms):""}${a.n?bars(a.o,"Open ank (results)")+bars(a.c,"Close ank (results)"):'<div class="mut">Add results to see result charts.</div>'}
+<div class="mut">${a.gate?"Statistical gates passed.":a.why.map(esc).join("<br>")}</div></div>`}
+function reasonCard(g,cr){
+ if(!cr.ms.length)return `<div class="card"><h3>Chat patterns</h3><div class="mut">No messages stored for ${esc(g)}. Import chat data in Collect.</div></div>`;
+ return `<div class="card"><h3>Chat patterns · ${esc(g)}</h3><div class="mut">${cr.ms.length} messages analyzed from ${cr.srcs.size} source(s); ${cr.cl.length} contain numbers. Last message ${fmtT(cr.last)}. Last data update ${S.upd?fmtT(S.upd):"never"}.</div></div>`+
+ (cr.pats.length?cr.pats.map(f=>{const h=histOf(g,f.n),gr=gradeOf(f,g);return `<div class="card"><h3>${f.n} <span class="chip">${typ(f.n)}</span></h3><div class="mut"><b>Why detected:</b> appears in ${f.msgs.length} messages from ${f.src.size} source(s) on ${f.days.size} day(s). ${f.src.size==1?"One source only, so this is repetition, not corroboration.":"Several sources agree, but they may be copying each other."}<br><b>Historical data used:</b> ${h.N?`${h.c} occurrence(s) in ${h.N} stored results vs ${h.e.toFixed(1)} expected by chance`:"no stored results for this game, so no historical comparison"}.<br><b>Graded:</b> ${gr.s?`${gr.h} hit(s) in ${gr.s} graded message(s)`:"no results yet for the dates claimed"}.</div><details><summary class="mut">Messages analyzed (${f.msgs.length})</summary>${f.msgs.slice(-5).map(m=>`<div class="mut">${esc(m.src)} · ${m.d}: ${esc(m.text.slice(0,140))}</div>`).join("")}</details></div>`}).join(""):`<div class="card"><div class="mut">No number appears in 2+ messages yet, so no repeated pattern was detected.</div></div>`)+
+ `<div class="card"><h3>Conflicts and data quality</h3><div class="mut">Conflicting jodi claims on ${cr.conf.length} of ${cr.days.length} day(s)${cr.conf.length?": "+cr.conf.slice(-5).join(", "):""}. ${cr.copied} identical text(s) posted by different sources (likely copied). ${cr.nots} message(s) had no timestamp and use the import date. ${S.msgs.filter(m=>!m.g).length} message(s) across all games have no game assigned. Chat claims are graded against real results and never feed the prediction engine. A number repeated in chat is not more likely to come up.</div></div>`}
+async function autoConnect(){if(S.feed.url&&!location.search.includes("key="))return;try{const j=await(await fetch("/healthz",{cache:"no-store"})).json();if(j&&j.app==="matka-ai-collector"){const k=new URLSearchParams(location.search).get("key")||"";S.feed.url="/api/messages"+(k?"?key="+encodeURIComponent(k):"");S.feed.err="";save()}}catch(e){}}
+autoConnect().then(()=>pollFeed());setInterval(()=>{pollFeed();if(!S.feed.url)refreshUI()},30000);
+draw();
+</script></body></html>
